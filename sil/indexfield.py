@@ -276,8 +276,10 @@ class IndexField:
 
     def word_as_indexed(self, word):
         """One word as it is in the index of this text field: lowercased, and
-        folded with ascii_folding (for a prefix query)."""
-        return (_folded_word if self._ascii_folding else _word).analyze(word)[0]
+        folded with ascii_folding (for a prefix query). None for a word that is not
+        indexed: one of 40 bytes or more."""
+        words = (_folded_word if self._ascii_folding else _word).analyze(word)
+        return words[0] if words else None
 
     @property
     def is_ascii_folding(self):

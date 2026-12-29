@@ -508,6 +508,74 @@ async def test_prefix_query(tmp_path):
     assert _ids(index.search_query('"rock*"')) == ["id_1"]  # not in a phrase
 
 
+@pytest.mark.parametrize("unqualified", [True, False])
+async def test_prefix_query_with_a_long_word(tmp_path, unqualified):
+    """Words of 40 bytes or more are not in the index. A prefix that long is treated
+    as such a word without the *: left out, and nothing found when it is all there
+    is (it raised an IndexError)."""
+    fields = [
+        IndexField.text(name="title"),
+        IndexField.text(name="folded", ascii_folding=True),
+        IndexField.untokenized(name="name"),
+    ]
+    if unqualified:
+        fields.append(IndexField.unqualified(name="ALL"))
+    index = Index(path=tmp_path, profile=IndexProfile(fields), immediate_commit=True)
+    longest = "a" * 39  # the longest word that is indexed
+    too_long = "b" * 40
+    index.add_record(
+        "id_1",
+        dict(
+            title=f"rock {longest} {too_long}",
+            folded="é" * 20,  # 40 bytes
+            name="n" * 50,
+            ALL=f"rock {too_long}",
+        ),
+    )
+
+    assert _ids(index.search_query(f"title:{longest}*")) == ["id_1"]
+    assert _ids(index.search_query(f"title:{too_long}*")) == []
+    assert _ids(index.search_query(f"title:{too_long.upper()}*")) == []
+    assert _ids(index.search_query(f"folded:{'é' * 20}*")) == []
+    assert _ids(index.search_query(f"title:{'b' * 10000}*")) == []
+    assert _ids(index.search_query(f"title:rock OR title:{too_long}*")) == ["id_1"]
+    assert _ids(index.search_query(f"title:rock AND title:{too_long}*")) == ["id_1"]
+    assert _ids(index.search_query(f"title:rock AND title:{too_long}")) == ["id_1"]
+    # an untokenized field has the whole value, whatever its length
+    assert _ids(index.search_query(f"name:{'n' * 45}*")) == ["id_1"]
+    if unqualified:
+        assert _ids(index.search_query(f"{too_long}*")) == []
+        assert _ids(index.search_query(f"rock {too_long}*")) == ["id_1"]
+
+
+@pytest.mark.parametrize("letter", ["n", "N", "é", "7", "_", "語"])
+@pytest.mark.parametrize("size", [300, 900, 901, 982, 5000])
+async def test_long_prefix_of_an_untokenized_value(tmp_path, letter, size):
+    """tantivy refuses a regex for a prefix of 982 bytes or more: it raised a
+    ValueError, or found nothing in an index with an unqualified field."""
+    index = Index(
+        path=tmp_path,
+        profile=IndexProfile(
+            [IndexField.untokenized(name="name"), IndexField.text(name="title")]
+        ),
+        immediate_commit=True,
+    )
+    prefix = letter * size
+    index.add_record("same", dict(name=prefix, title="rock"))
+    index.add_record("longer", dict(name=prefix + " and more", title="roll"))
+    index.add_record("emoji", dict(name=prefix + "\U0001f600", title="rock"))
+    index.add_record("shorter", dict(name=prefix[:-1], title="rock"))
+    index.add_record("other", dict(name=prefix[:-1] + "\U0001f600", title="rock"))
+
+    found = ["same", "longer", "emoji"]
+    assert _ids(index.search_query(f"name:{prefix}*")) == found
+    assert _ids(index.search_query(f"title:roll AND name:{prefix}*")) == ["longer"]
+    assert _ids(index.search_query(f"title:rock -name:{prefix}*")) == [
+        "shorter",
+        "other",
+    ]
+
+
 async def test_query_language(tmp_path):
     index = Index(
         path=tmp_path,

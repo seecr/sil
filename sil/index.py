@@ -37,6 +37,10 @@ SEQ_FIELD = IndexField.SEQ_FIELD
 _QUERY_SYNTAX = re.compile(r'[+\-&|!(){}\[\]^"~*?:\\/]')
 # a word ending in *, optionally with a field: "roc*", "title:roc*"
 _PREFIX_QUERY = re.compile(r"(^|[\s(+\-])((?:([\w.]+):)?)(\w+)\*(?=$|[\s)])")
+# tantivy compiles a regex to at most 1000 states, about one per byte: a longer prefix
+# is searched for as a range, up to the prefix with the last character there is
+_MAX_REGEX_PREFIX = 900
+_LAST_CHARACTER = "\U0010ffff"
 
 
 class Hit(dict):
@@ -295,7 +299,14 @@ class Index:
             if field is None or field.field_type == INT:
                 return match.group(0)  # leave it to the parser
             if field.field_type == TEXT or field.is_unqualified:
-                word = field.word_as_indexed(word)  # as the words in the index
+                indexed = field.word_as_indexed(word)  # as the words in the index
+                if indexed is None:
+                    # too long to be in the index, so not the start of any word:
+                    # as the word without the *, which tantivy leaves out
+                    return f"{before}{field.name}:{word}"
+                word = indexed
+            if len(word.encode()) > _MAX_REGEX_PREFIX:
+                return f"{before}{field.name}:[{word} TO {word}{_LAST_CHARACTER}]"
             # a regex needs a field, also when it is the default field
             return f"{before}{field.name}:/{word}.*/"
 

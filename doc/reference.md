@@ -157,6 +157,10 @@ tantivy's query language, made forgiving for search boxes:
 A query that is not valid syntax (a stray quote, an unknown field) is searched for
 literally, with the special characters as spaces, so a search box never gives an error.
 
+A text field has no words of 40 bytes or more: tantivy leaves them out of the index. Such
+a word in a query is left out as well, also as a prefix (`title:<40 letters>*`); a query
+with nothing else finds nothing.
+
 ## CQL
 
 For applications that speak [CQL](https://www.loc.gov/standards/sru/cql/) (SRU, or a

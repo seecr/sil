@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.4.2 (2026-12-29)
+
+### Fixed
+
+- A prefix of 40 bytes or more in the query language (`title:<40 letters>*`, or without
+  a field) raised an `IndexError`. Words that long are not indexed, so the prefix is now
+  treated as such a word without the `*`: left out of the query, and nothing is found
+  when it is all there is. CQL already did this.
+- A prefix of 982 bytes or more on an untokenized field raised a `ValueError`, or found
+  nothing in an index with an unqualified field: tantivy refuses a regex that long. It is
+  now searched for as a range, which finds the same.
+
 ## 3.4.1 (2026-11-24)
 
 ### Fixed
